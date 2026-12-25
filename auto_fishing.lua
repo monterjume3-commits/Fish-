@@ -79,6 +79,7 @@ local Gui = Instance.new("ScreenGui")
 Gui.Name = "TwoKCustomFishing"
 Gui.ResetOnSpawn = false
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+Gui.DisplayOrder = 999999 -- ให้อยู่เหนือ UI ของเกม
 Gui.Parent = PlayerGui
 
 local function make(class, parent, props)
@@ -364,5 +365,35 @@ task.spawn(function()
         else
             task.wait(0.2)
         end
+    end
+end)
+
+---------------- LOADING ----------------
+task.spawn(function()
+    Main.Visible = false
+
+    local Load = box("Frame", Gui, 0, 0, 240, 90, DARK)
+    Load.AnchorPoint = Vector2.new(0.5, 0.5)
+    Load.Position = UDim2.fromScale(0.5, 0.5)
+
+    local label = text("TextLabel", Load, "กำลังโหลด... 0%", 0, 14, 240, 30, DARK, 14)
+    label.BackgroundTransparency = 1
+
+    local track = box("Frame", Load, 20, 56, 200, 12, GREY)
+    local bar = box("Frame", track, 0, 0, 0, 12, GREEN)
+
+    local DURATION = 2 -- วินาที
+    local start = os.clock()
+    while Hub.Running do
+        local p = math.min((os.clock() - start) / DURATION, 1)
+        bar.Size = UDim2.fromScale(p, 1)
+        label.Text = "กำลังโหลด... " .. math.floor(p * 100) .. "%"
+        if p >= 1 then break end
+        task.wait()
+    end
+
+    if Hub.Running then
+        Load:Destroy()
+        Main.Visible = true
     end
 end)
