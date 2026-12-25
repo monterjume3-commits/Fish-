@@ -140,7 +140,6 @@ Settings:Slider({
     end
 })
 
-UI:Toggle(true)
 
 -- ===== anti-afk =====
 Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
@@ -181,5 +180,3 @@ task.spawn(function()
 	end
 end)
 
-UI:AddSettingsTab()
-UI:Toggle(true)
