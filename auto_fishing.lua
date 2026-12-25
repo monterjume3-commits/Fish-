@@ -60,60 +60,70 @@ if hookmetamethod then
 	end)
 end
 
--- ===== UI (2K Prism) =====
+-- ===== UI (Minimal: Toggle + Settings) =====
 local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
 Hub.UI = UI
-UI:SetTitle("2K | ซอยนี้มีผีบุก — Auto Fish")
+UI:SetTitle("2K | AUTO FISH")
 
 function Hub.Stop()
-	Hub.Running = false
-	Hub.Flags.Auto = false
-	for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
-	pcall(function() UI:Destroy() end)
+    Hub.Running = false
+    Hub.Flags.Auto = false
+    for _, c in ipairs(Hub.Conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    pcall(function() UI:Destroy() end)
 end
 
-local F = UI:Tab("FISH")
-local S = F:Section("AUTO FISHING")
+-- หน้าหลัก: เปิด/ปิดเท่านั้น
+local Main = UI:Tab("หลัก")
+local MainSection = Main:Section("AUTO FISH")
+MainSection:Toggle({
+    Name = "เปิด / ปิด Auto Fishing",
+    Desc = "เปิดเพื่อเริ่มตกปลาอัตโนมัติ",
+    Default = false,
+    Callback = function(v)
+        Hub.Flags.Auto = v
+        Hub.zoneDone = false
+    end
+})
 
-S:Toggle({ Name = "Auto ตกปลา", Desc = "cast -> รอ -> reel(true) วนซ้ำ", Default = false,
-	Callback = function(v) Hub.Flags.Auto = v; Hub.zoneDone = false end })
-
-S:Toggle({ Name = "เข้าโซนตกปลาอัตโนมัติ", Desc = "ยิง act('town', Zone) ก่อนเริ่ม", Default = true,
-	Callback = function(v) Hub.Flags.AutoZone = v end })
-
-S:Slider({ Name = "Zone", Min = 1, Max = 8, Step = 1, Default = 2,
-	Callback = function(v) Hub.Flags.Zone = v end })
-
-S:Slider({ Name = "รอหลัง cast", Min = 0.5, Max = 6, Step = 0.1, Default = 2.2, Suffix = "s",
-	Callback = function(v) Hub.Flags.CastDelay = v end })
-
-S:Slider({ Name = "ระยะส่ง reel", Min = 0.05, Max = 0.6, Step = 0.01, Default = 0.18, Suffix = "s",
-	Callback = function(v) Hub.Flags.ReelInterval = v end })
-
-S:Slider({ Name = "จำนวน reel / รอบ", Min = 1, Max = 30, Step = 1, Default = 14,
-	Callback = function(v) Hub.Flags.MaxReel = v end })
-
-S:Slider({ Name = "พักระหว่างรอบ", Min = 0.2, Max = 5, Step = 0.1, Default = 1.0, Suffix = "s",
-	Callback = function(v) Hub.Flags.Cooldown = v end })
-
-S:Slider({ Name = "Rate limit", Min = 2, Max = 20, Step = 1, Default = 8, Suffix = "/s",
-	Callback = function(v) Hub.Flags.Guard = v end })
-
-S:Toggle({ Name = "ส่ง reel=false ท้ายรอบ", Desc = "กันสถานะค้าง/ถูก cancel", Default = false,
-	Callback = function(v) Hub.Flags.ReelFalse = v end })
-
-S:Toggle({ Name = "Sniff Act (log console)", Default = false,
-	Callback = function(v) Hub.Flags.Sniff = v end })
-
-S:Button({ Name = "Cast 1 ครั้ง", Callback = function()
-	act("cast"); UI:Notify({ Title = "Cast", Text = "ส่ง act('cast')", Duration = 2 })
-end })
-
-S:Button({ Name = "Reel(true) 1 ครั้ง", Callback = function()
-	act("reel", true); UI:Notify({ Title = "Reel", Text = "ส่ง act('reel', true)", Duration = 2 })
-end })
-
-S:Label("โซนตกปลา = 2 • ต้องมีเหยื่อ (bait) และช่องว่างในกระเป๋าปลา")
+-- หน้าตั้งค่า
+local Settings = UI:Tab("ตั้งค่า")
+local S = Settings:Section("FISHING SETTINGS")
+S:Toggle({
+    Name = "เข้าโซนอัตโนมัติ",
+    Default = true,
+    Callback = function(v) Hub.Flags.AutoZone = v end
+})
+S:Slider({
+    Name = "โซนตกปลา", Min = 1, Max = 8, Step = 1, Default = 2,
+    Callback = function(v) Hub.Flags.Zone = v end
+})
+S:Slider({
+    Name = "เวลารอหลัง Cast", Min = 0.5, Max = 6, Step = 0.1, Default = 2.2,
+    Suffix = "s", Callback = function(v) Hub.Flags.CastDelay = v end
+})
+S:Slider({
+    Name = "ความถี่ Reel", Min = 0.05, Max = 0.6, Step = 0.01, Default = 0.18,
+    Suffix = "s", Callback = function(v) Hub.Flags.ReelInterval = v end
+})
+S:Slider({
+    Name = "จำนวน Reel ต่อรอบ", Min = 1, Max = 30, Step = 1, Default = 14,
+    Callback = function(v) Hub.Flags.MaxReel = v end
+})
+S:Slider({
+    Name = "เวลาพักระหว่างรอบ", Min = 0.2, Max = 5, Step = 0.1, Default = 1,
+    Suffix = "s", Callback = function(v) Hub.Flags.Cooldown = v end
+})
+S:Slider({
+    Name = "จำกัดการส่งคำสั่ง", Min = 2, Max = 20, Step = 1, Default = 8,
+    Suffix = "/s", Callback = function(v) Hub.Flags.Guard = v end
+})
+S:Toggle({
+    Name = "ส่ง Reel False ท้ายรอบ",
+    Default = false,
+    Callback = function(v) Hub.Flags.ReelFalse = v end
+})
 
 -- ===== anti-afk =====
 Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
