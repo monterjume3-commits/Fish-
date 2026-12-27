@@ -602,6 +602,53 @@ end
 
 Hub.OpenGacha = openGacha
 
+-- ===== ขายอุปกรณ์ =====
+do
+    local S = T1:Section("ขายอุปกรณ์")
+    local pick = {}
+    for _, r in ipairs({ { "C", "คอมมอน" }, { "R", "แรร์" }, { "E", "เอพิก" } }) do
+        S:Toggle({ Name = "ขายระดับ" .. r[2], Default = false, Callback = function(v) pick[r[1]] = v or nil end })
+    end
+
+    -- ข้ามของที่ล็อก ใส่อยู่ อยู่ในทีม ตีบวกแล้ว หรือมีเลขประจำชิ้น
+    local function sellable()
+        local p = getProfile()
+        local ids = {}
+        if not (p and p.bag and Eco and Eco.used) then return nil end
+        for _, it in pairs(p.bag) do
+            if pick[it.t] and not (it.lock or it.w or it.u or it.no or Eco.used(it))
+                and (not it.p or it.p == 0) then
+                table.insert(ids, it.id)
+            end
+        end
+        return ids
+    end
+
+    local function say(msg)
+        print("[2K]", msg)
+        local a = findApp()
+        if a and a.toast then pcall(a.toast, msg) end
+    end
+
+    local armed, at = nil, 0
+    S:Button({ Name = "ขายเลย (กด 2 ครั้ง)", Callback = function()
+        try(function()
+            local ids = sellable()
+            if not ids then return say("อ่านกระเป๋าไม่ได้") end
+            if #ids == 0 then armed = nil return say("ไม่มีของให้ขาย") end
+            local key = table.concat(ids, ",")
+            if armed == key and os.clock() - at < 5 then
+                armed = nil
+                act("sellbag", ids)
+                say("ส่งคำสั่งขาย " .. #ids .. " ชิ้นแล้ว")
+            else
+                armed, at = key, os.clock()
+                say("จะขาย " .. #ids .. " ชิ้น กดอีกครั้งเพื่อยืนยัน")
+            end
+        end)
+    end })
+end
+
 -- ===== LOOPS =====
 
 -- 1. อัปเลเวลตามคิว
