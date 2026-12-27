@@ -649,6 +649,71 @@ do
     end })
 end
 
+-- ===== ลงเรดอัตโนมัติ =====
+do
+    local S = T2:Section("เรด")
+    S:Toggle({ Name = "ลงเรดอัตโนมัติเมื่อบอสมา", Default = false, Callback = function(v) Hub.Flags.AutoRaid = v end })
+    local Meta = shared("Meta")
+
+    S:Toggle({ Name = "ลงซ้ำจนบอสตาย", Default = false, Callback = function(v) Hub.Flags.RaidRepeat = v end })
+
+    local joined, done = false, false
+    local function goHome()
+        local a = findApp()
+        if a then pcall(a.show, "home") end
+        joined, Hub.InRaid, Hub.ZoneDone = false, false, false
+    end
+
+    table.insert(Hub.Conns, task.spawn(function()
+        local lastSee, lastJoin = 0, 0
+        while Hub.Running do
+            try(function()
+                if not Hub.Flags.AutoRaid then
+                    joined, done, Hub.InRaid = false, false, false
+                    return
+                end
+                if os.clock() - lastSee > 15 then lastSee = os.clock() act("raidsee") end
+                local p = getProfile()
+                local raid = p and p.x and p.x.raid
+                if not raid then return end
+                local open = raid.on and (not (Meta and Meta.open) or Meta.open("raid", p.clr))
+                if not open then done = false end
+
+                if joined then
+                    if p.mode ~= "raid" then
+                        done = true
+                        goHome()
+                    elseif not open then
+                        task.wait(10)
+                        act("leave")
+                        goHome()
+                    end
+                elseif open and (Hub.Flags.RaidRepeat or not done) and os.clock() - lastJoin > 15 then
+                    lastJoin = os.clock()
+                    Hub.InRaid = true
+                    local a = findApp()
+                    if a and a.mode then
+                        a.show("mode")
+                        task.wait(1)
+                        a.mode("raid")
+                    else
+                        act("raid")
+                    end
+                    task.wait(3)
+                    p = getProfile()
+                    joined = p ~= nil and p.mode == "raid"
+                    if joined then
+                        if a then pcall(a.show, "home") end
+                    else
+                        Hub.InRaid = false
+                    end
+                end
+            end)
+            task.wait(2)
+        end
+    end))
+end
+
 -- ===== LOOPS =====
 
 -- 1. อัปเลเวลตามคิว
@@ -726,7 +791,7 @@ end))
 
 -- 3. Auto Fishing Loop (ตามสคริปต์ตกปลาที่ใช้ได้)
 local function fishing()
-    return Hub.Running and Hub.Flags.AutoFish
+    return Hub.Running and Hub.Flags.AutoFish and not Hub.InRaid
 end
 
 local function sleep(seconds)
@@ -753,7 +818,7 @@ end
 
 table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
-        if Hub.Flags.AutoFish then
+        if fishing() then
             fishOnce()
         else
             Hub.ZoneDone = false
