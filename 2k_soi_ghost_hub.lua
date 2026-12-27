@@ -108,6 +108,43 @@ local function heroList()
     return list
 end
 
+-- ===== LOADING =====
+do
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "TwoKLoading"
+    gui.ResetOnSpawn = false
+    gui.DisplayOrder = 999999
+    gui.Parent = LP:WaitForChild("PlayerGui")
+
+    local function box(class, parent, size, pos, color)
+        local o = Instance.new(class)
+        o.Size, o.Position = size, pos
+        o.BackgroundColor3 = color
+        o.BorderSizePixel = 0
+        Instance.new("UICorner", o)
+        o.Parent = parent
+        return o
+    end
+
+    local frame = box("Frame", gui, UDim2.fromOffset(240, 90), UDim2.new(0.5, -120, 0.5, -45), Color3.fromRGB(19, 22, 30))
+    local label = box("TextLabel", frame, UDim2.fromOffset(240, 30), UDim2.fromOffset(0, 14), Color3.fromRGB(19, 22, 30))
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.fromRGB(240, 245, 255)
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 14
+    local track = box("Frame", frame, UDim2.fromOffset(200, 12), UDim2.fromOffset(20, 56), Color3.fromRGB(45, 54, 72))
+    local bar = box("Frame", track, UDim2.fromScale(0, 1), UDim2.new(), Color3.fromRGB(35, 140, 92))
+
+    local start = os.clock()
+    repeat
+        local t = math.min((os.clock() - start) / 2, 1)
+        bar.Size = UDim2.fromScale(t, 1)
+        label.Text = "กำลังโหลด... " .. math.floor(t * 100) .. "%"
+        task.wait()
+    until t >= 1
+    gui:Destroy()
+end
+
 -- ===== UI (2K Prism) =====
 local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
 Hub.UI = UI
@@ -150,6 +187,31 @@ S3:Toggle({ Name = "Auto ตกปลา", Default = false, Callback = function(
 S3:Slider({ Name = "Zone ตกปลา", Min = 1, Max = 8, Step = 1, Default = 2, Callback = function(v) Hub.Flags.FishZone = v; Hub.ZoneDone = false end })
 S3:Toggle({ Name = "เปลี่ยนโซนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoZone = v; Hub.ZoneDone = false end })
 S3:Toggle({ Name = "ส่ง reel(false) หลังดึงครบ", Default = false, Callback = function(v) Hub.Flags.ReelFalse = v end })
+
+-- หารหัสอัลบั้ม (s_...) จากโมดูลของเกม
+local albumCache
+local function albumKeys()
+    if albumCache then return albumCache end
+    local found, seen = { s_pE = true }, {}
+    local function scan(t, depth)
+        if seen[t] or depth > 5 then return end
+        seen[t] = true
+        for k, v in pairs(t) do
+            for _, x in ipairs({ k, v }) do
+                if type(x) == "string" and x:match("^s_%w+$") then found[x] = true end
+                if type(x) == "table" then scan(x, depth + 1) end
+            end
+        end
+    end
+    for _, name in ipairs({ "Meta", "Config" }) do
+        local ok, m = pcall(function() return require(RS.Shared[name]) end)
+        if ok and type(m) == "table" then scan(m, 1) end
+    end
+    albumCache = {}
+    for k in pairs(found) do table.insert(albumCache, k) end
+    print("[2K] รหัสอัลบั้มที่เจอ:", table.concat(albumCache, ", "))
+    return albumCache
+end
 
 -- ===== LOOPS =====
 
@@ -206,9 +268,9 @@ table.insert(Hub.Conns, task.spawn(function()
                 if p then
                     local cur = Hub.Flags.RollType
                     if cur == "ticket" and (p.ticket or 0) >= 10 then
-                        act("roll", "x10", "ticket")
+                        act("roll", 10, false)
                     elseif cur == "gem" and (p.gem or 0) >= 10000 then
-                        act("roll", "x10", "gem")
+                        act("roll", 10, true)
                     end
                 end
             end)
@@ -216,12 +278,12 @@ table.insert(Hub.Conns, task.spawn(function()
         end
         if Hub.Flags.AutoDaily then pcall(function() act("daily") end); task.wait(1) end
         if Hub.Flags.AutoQuest then
-            pcall(function() for i = 1, 10 do act("quest", i) task.wait(0.2) end end)
+            pcall(function() for i = 1, 20 do act("goal", i) task.wait(0.2) end end)
             task.wait(5)
         end
         if Hub.Flags.AutoAlbum then
             pcall(function()
-                for _, k in ipairs({"s_rama", "s_meme", "s_work", "s_forest", "s_tale", "s_fun", "s_far"}) do
+                for _, k in ipairs(albumKeys()) do
                     act("album", k)
                     task.wait(0.2)
                 end
