@@ -287,7 +287,8 @@ local UI = (function()
         win.Visible, open.Visible = v, not v
     end
     hide.Activated:Connect(function() api:Toggle(false) end)
-    open.Activated:Connect(function() api:Toggle(true) end)
+    local moved = false -- ลากปุ่มลอยอยู่ ไม่ให้นับเป็นการแตะเปิดเมนู
+    open.Activated:Connect(function() if not moved then api:Toggle(true) end end)
 
     -- ลากหน้าต่าง
     local conns, drag, slide = {}, nil, nil
@@ -295,13 +296,23 @@ local UI = (function()
         return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
     end
     header.InputBegan:Connect(function(i)
-        if isPress(i) then drag = { at = i.Position, pos = win.Position } end
+        if isPress(i) then drag = { at = i.Position, pos = win.Position, obj = win } end
+    end)
+    open.InputBegan:Connect(function(i)
+        if isPress(i) then
+            moved = false
+            drag = { at = i.Position, pos = open.Position, obj = open }
+        end
     end)
     conns[1] = Input.InputChanged:Connect(function(i)
         if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
         if drag then
             local d = i.Position - drag.at
-            win.Position = drag.pos + UDim2.fromOffset(d.X, d.Y)
+            if drag.obj == open then
+                if math.abs(d.X) + math.abs(d.Y) > 8 then moved = true end
+                if not moved then return end
+            end
+            drag.obj.Position = drag.pos + UDim2.fromOffset(d.X, d.Y)
         elseif slide then
             slide(i.Position.X)
         end
