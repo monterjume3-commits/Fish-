@@ -693,9 +693,10 @@ do
                     Hub.InRaid = true
                     local a = findApp()
                     if a and a.mode then
-                        a.show("mode")
+                        a.show("raid")
                         task.wait(1)
-                        a.mode("raid")
+                        act("raid")
+                        print("[2K] กดลุยเลยแล้ว")
                     else
                         act("raid")
                     end
