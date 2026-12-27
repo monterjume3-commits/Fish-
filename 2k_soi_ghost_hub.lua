@@ -665,9 +665,9 @@ do
     end
 
     -- แตะปุ่ม "ลุยเลย!" บนจอ
-    local function tapRaid()
+    local function tapRaid(word)
         for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
-            if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find("ลุยเลย") then
+            if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find(word or "ลุยเลย", 1, true) then
                 local n, visible = o, true
                 while n and n:IsA("GuiObject") do
                     visible = visible and n.Visible
@@ -695,6 +695,50 @@ do
         print("[2K] หาปุ่มลุยเลยไม่เจอ")
         return false
     end
+
+    -- อ่านเลขรอบ "รอบ N/15" ที่แสดงบนจอ
+    local function readRound()
+        for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+            if o:IsA("TextLabel") then
+                local n = o.Text:gsub("<[^>]->", ""):match("(%d+)%s*/%s*15%f[%D]")
+                local g, visible = o, n ~= nil
+                while visible and g and g:IsA("GuiObject") do
+                    visible = g.Visible
+                    g = g.Parent
+                end
+                if visible then return tonumber(n) end
+            end
+        end
+    end
+
+    -- เลขรอบวนกลับ = จบการตี 1 ครั้ง ให้กดเลิกล่า
+    table.insert(Hub.Conns, task.spawn(function()
+        local last
+        while Hub.Running do
+            if Hub.Flags.AutoRaid and not Hub.Flags.RaidRepeat then
+                try(function()
+                    local n = readRound()
+                    if n and last and n < last then
+                        print("[2K] จบ 1 ครั้งแล้ว กดเลิกล่า")
+                        done = true
+                        local ui = Hub.UI
+                        ui:Toggle(false)
+                        task.wait(0.2)
+                        if not tapRaid("เลิกล่า") then act("leave") end
+                        task.wait(1.5)
+                        if readRound() then act("leave") end
+                        ui:Toggle(true)
+                        goHome()
+                        n = nil
+                    end
+                    last = n
+                end)
+            else
+                last = nil
+            end
+            task.wait(0.3)
+        end
+    end))
 
     table.insert(Hub.Conns, task.spawn(function()
         local lastSee, lastJoin = 0, 0
