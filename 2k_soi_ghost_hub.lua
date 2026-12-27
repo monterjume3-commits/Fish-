@@ -17,8 +17,6 @@ Hub.Flags = {
     AutoUp     = false,
     AutoStar   = false,
     UpCount    = 1,
-    -- Auto Team
-    AutoTeam   = false,
     -- Auto Gacha / Roll
     AutoRoll   = false,
     AutoSkip   = true,
@@ -494,7 +492,7 @@ end
 
 -- Tabs
 local T1 = UI:Tab("HERO")
-local S1 = T1:Section("อัปเกรด & จัดทีม")
+local S1 = T1:Section("อัปเกรด")
 
 S1:Toggle({ Name = "เพิ่มดาวอัตโนมัติ (ทุกตัวที่เพิ่มได้)", Default = false, Callback = function(v) Hub.Flags.AutoStar = v end })
 S1:Toggle({ Name = "อัปเลเวลตามคิว", Default = false, Callback = function(v) Hub.Flags.AutoUp = v end })
@@ -507,7 +505,6 @@ for i = 1, 4 do
     setQueueOptions[i] = SQ:Dropdown({ Name = "คิว " .. i .. " : ฮีโร่", Options = options, Default = NONE, Callback = function(v) queue[i].id = heroIds[v] end })
 end
 
-S1:Toggle({ Name = "จัดทีมอัตโนมัติ (ตัวเลเวลสูงสุด)", Default = false, Callback = function(v) Hub.Flags.AutoTeam = v end })
 S1:Button({ Name = "กดอัปเลเวลตามคิว 1 ครั้ง", Callback = function() try(levelStep) end })
 
 -- รีเฟรชรายชื่อฮีโร่ในคิวตลอด (อัปเดตเมื่อรายชื่อเปลี่ยน)
@@ -944,23 +941,10 @@ table.insert(Hub.Conns, task.spawn(function()
     end
 end))
 
--- เพิ่มดาว & จัดทีม
+-- เพิ่มดาว
 table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoStar then try(starAll) end
-        if Hub.Flags.AutoTeam then
-            try(function()
-                local p = getProfile()
-                if p and p.lv then
-                    local best = {}
-                    for id, lv in pairs(p.lv) do table.insert(best, {id = id, lv = lv}) end
-                    table.sort(best, function(a, b) return a.lv > b.lv end)
-                    local list = {}
-                    for i = 1, math.min(4, #best) do table.insert(list, best[i].id) end
-                    if #list > 0 then act("team", list) end
-                end
-            end)
-        end
         task.wait(3)
     end
 end))
