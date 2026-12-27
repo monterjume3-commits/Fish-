@@ -622,20 +622,46 @@ end
 
 Hub.OpenGacha = openGacha
 
--- หาปุ่ม "ตกลง" หน้าผลสุ่มที่กำลังแสดงอยู่
+-- หาปุ่ม "ตกลง" หน้าผลสุ่มที่กำลังแสดงอยู่ (หาทุกที่ที่เกมวาง UI ได้)
 local function findOk()
-    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
-        if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:FindFirstAncestor("TwoKHub")
-            and o.Text:gsub("<[^>]->", ""):match("^%s*ตกลง%s*$") then
-            local n, visible = o, true
-            while n and n:IsA("GuiObject") do
-                visible = visible and n.Visible
-                n = n.Parent
+    local roots = { LP.PlayerGui }
+    pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+    pcall(function() table.insert(roots, gethui()) end)
+    for _, root in ipairs(roots) do
+        local ok, all = pcall(root.GetDescendants, root)
+        for _, o in ipairs(ok and all or {}) do
+            if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:FindFirstAncestor("TwoKHub") then
+                local text = o.Text:gsub("<[^>]->", "")
+                if #text < 60 and text:find("ตกลง", 1, true) then
+                    local n, visible = o, true
+                    while n and n:IsA("GuiObject") do
+                        visible = visible and n.Visible
+                        n = n.Parent
+                    end
+                    if n and n:IsA("ScreenGui") and not n.Enabled then visible = false end
+                    if visible then return o end
+                end
             end
-            if n and n:IsA("ScreenGui") and not n.Enabled then visible = false end
-            if visible then return o end
         end
     end
+end
+
+-- หาด้วยข้อความไม่เจอ: แตะตามตำแหน่งปุ่มตกลงบนจอ (วัดจากภาพหน้าผลสุ่ม)
+local function tapOkPosition()
+    local size = workspace.CurrentCamera.ViewportSize
+    local x, y = size.X * 0.603, size.Y * 0.923
+    local hub = LP.PlayerGui:FindFirstChild("TwoKHub")
+    if hub then hub.Enabled = false end
+    task.wait(0.2)
+    pcall(function()
+        local vim = game:GetService("VirtualInputManager")
+        vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+        task.wait(0.1)
+        vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+    end)
+    if hub then hub.Enabled = true end
+    print("[2K] แตะตำแหน่งปุ่มตกลงที่", math.floor(x), math.floor(y), "จอ", math.floor(size.X), math.floor(size.Y))
+    Hub.Log("หาปุ่มตกลงไม่เจอ ใช้การแตะตามตำแหน่ง")
 end
 
 local function clickGui(o)
@@ -663,17 +689,18 @@ end
 
 -- รอผลสุ่ม กดตกลง แล้วกลับหน้าหลัก
 local function closeResult(a)
-    local finish = os.clock() + 20
+    local finish = os.clock() + 10
     local ok = findOk()
     while not ok and Hub.Running and os.clock() < finish do
         task.wait(0.5)
         ok = findOk()
     end
-    if not ok then
-        print("[2K] หาปุ่มตกลงไม่เจอ")
-        return
+    if ok then
+        print("[2K] เจอปุ่มตกลง:", ok:GetFullName())
+        clickGui(ok)
+    elseif Hub.Running and not Hub.InRaid then
+        tapOkPosition()
     end
-    clickGui(ok)
     task.wait(1)
     if not Hub.InRaid then pcall(a.show, "home") end
 end
