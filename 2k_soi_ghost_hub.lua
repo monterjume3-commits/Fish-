@@ -237,6 +237,18 @@ local function openGacha()
     warn("[2K] หาปุ่มแท็บสุ่มไม่เจอ")
 end
 
+-- ตอนนี้อยู่หน้าตู้หมุนไข่หรือยัง
+local function onGachaPage()
+    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+        if o:IsA("TextLabel") and o.Text:find("ตู้หมุนไข่") then
+            local n = o
+            while n and n:IsA("GuiObject") and n.Visible do n = n.Parent end
+            if n and not n:IsA("GuiObject") then return true end
+        end
+    end
+    return false
+end
+
 -- ===== LOOPS =====
 
 -- 1. Auto Up & Team
@@ -290,9 +302,17 @@ table.insert(Hub.Conns, task.spawn(function()
             -- ไม่เช็กยอดเอง ให้เซิร์ฟเวอร์เป็นคนตรวจ
             local useGem = Hub.Flags.RollType == "gem"
             print("[2K] ส่งคำสั่งสุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
-            try(openGacha)
-            task.wait(1)
-            if Hub.Running and Hub.Flags.AutoRoll then act("roll", 10, useGem) end
+            try(function()
+                if not onGachaPage() then
+                    openGacha()
+                    task.wait(1)
+                end
+                if not onGachaPage() then
+                    warn("[2K] ยังไม่อยู่หน้าสุ่ม จึงยังไม่สุ่ม (กดแท็บสุ่มเองได้)")
+                elseif Hub.Running and Hub.Flags.AutoRoll then
+                    act("roll", 10, useGem)
+                end
+            end)
             task.wait(8) -- รอคัทซีนจบ
         end
         if Hub.Flags.AutoDaily then pcall(function() act("daily") end); task.wait(1) end
