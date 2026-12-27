@@ -22,6 +22,7 @@ Hub.Flags = {
     AutoTeam   = false,
     -- Auto Gacha / Roll
     AutoRoll   = false,
+    AutoSkip   = true,
     RollType   = "ticket", -- ticket / gem
     -- Auto Farm & Daily
     AutoDaily  = false,
@@ -175,6 +176,7 @@ local T2 = UI:Tab("GACHA & DAILY")
 local S2 = T2:Section("สุ่ม & เควสประจำวัน")
 
 S2:Dropdown({ Name = "ประเภทสุ่ม", Options = { "ticket", "gem" }, Default = "ticket", Callback = function(v) Hub.Flags.RollType = v end })
+S2:Toggle({ Name = "ข้ามคัทซีนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoSkip = v end })
 S2:Toggle({ Name = "สุ่มกาชาอัตโนมัติ (x10)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
 S2:Toggle({ Name = "รับของรางวัลรายวัน", Default = false, Callback = function(v) Hub.Flags.AutoDaily = v end })
 S2:Toggle({ Name = "เคลมเควสอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoQuest = v end })
@@ -274,7 +276,7 @@ table.insert(Hub.Conns, task.spawn(function()
                     end
                 end
             end)
-            task.wait(2)
+            task.wait(8) -- รอคัทซีนจบ
         end
         if Hub.Flags.AutoDaily then pcall(function() act("daily") end); task.wait(1) end
         if Hub.Flags.AutoQuest then
@@ -329,6 +331,45 @@ table.insert(Hub.Conns, task.spawn(function()
             Hub.ZoneDone = false
             task.wait(0.3)
         end
+    end
+end))
+
+-- กดปุ่ม "ข้าม" ของคัทซีน
+local function shown(o)
+    while o and o:IsA("GuiObject") do
+        if not o.Visible then return false end
+        o = o.Parent
+    end
+    return not (o and o:IsA("ScreenGui") and not o.Enabled)
+end
+
+local function skipButton()
+    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+        if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find("ข้าม") and o.Text:find("▸") and shown(o) then
+            local node = o
+            for _ = 1, 3 do
+                if not node then break end
+                if node:IsA("TextButton") then return node end
+                local child = node:FindFirstChildOfClass("TextButton")
+                if child then return child end
+                node = node.Parent
+            end
+        end
+    end
+end
+
+table.insert(Hub.Conns, task.spawn(function()
+    while Hub.Running do
+        if Hub.Flags.AutoSkip then
+            try(function()
+                local b = skipButton()
+                if not b then return end
+                if not firesignal then warn("[2K] ตัวรันไม่รองรับ firesignal") return end
+                firesignal(b.Activated)
+                firesignal(b.MouseButton1Click)
+            end)
+        end
+        task.wait(0.5)
     end
 end))
 
