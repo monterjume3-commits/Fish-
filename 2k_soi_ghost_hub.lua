@@ -711,6 +711,7 @@ do
         end
     end
 
+    S:Slider({ Name = "เลิกล่าหลังจบกี่รอบ", Min = 1, Max = 15, Step = 1, Default = 1, Callback = function(v) Hub.Flags.RaidLeaveAt = v end })
     -- เลขรอบวนกลับ = จบการตี 1 ครั้ง ให้กดเลิกล่า
     table.insert(Hub.Conns, task.spawn(function()
         local last
@@ -718,7 +719,7 @@ do
             if Hub.Flags.AutoRaid and not Hub.Flags.RaidRepeat then
                 try(function()
                     local n = readRound()
-                    if n and last and n < last then
+                    if n and n ~= last and (n > (Hub.Flags.RaidLeaveAt or 1) or (last and n < last)) then
                         print("[2K] จบ 1 ครั้งแล้ว กดเลิกล่า")
                         done = true
                         local ui = Hub.UI
@@ -729,7 +730,6 @@ do
                         if readRound() then act("leave") end
                         ui:Toggle(true)
                         goHome()
-                        n = nil
                     end
                     last = n
                 end)
