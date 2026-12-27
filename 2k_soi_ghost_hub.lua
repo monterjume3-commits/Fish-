@@ -33,6 +33,8 @@ Hub.Flags = {
     CastDelay  = 2.2,
     ReelInterval = 0.18,
     MaxReel    = 14,
+    ReelFalse  = false,
+    AutoZone   = true,
     FishRest   = 1.0,
 }
 
@@ -48,7 +50,10 @@ local function allow(limit)
 end
 
 local function act(...)
-    if not allow(12) then return false end
+    while not allow(8) do
+        if not Hub.Running then return false end
+        task.wait()
+    end
     local args = table.pack(...)
     return (pcall(function()
         Act:FireServer(table.unpack(args, 1, args.n))
@@ -142,7 +147,9 @@ local T3 = UI:Tab("FISH")
 local S3 = T3:Section("ระบบตกปลาอัตโนมัติ")
 
 S3:Toggle({ Name = "Auto ตกปลา", Default = false, Callback = function(v) Hub.Flags.AutoFish = v end })
-S3:Slider({ Name = "Zone ตกปลา", Min = 1, Max = 6, Step = 1, Default = 2, Callback = function(v) Hub.Flags.FishZone = v end })
+S3:Slider({ Name = "Zone ตกปลา", Min = 1, Max = 8, Step = 1, Default = 2, Callback = function(v) Hub.Flags.FishZone = v; Hub.ZoneDone = false end })
+S3:Toggle({ Name = "เปลี่ยนโซนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoZone = v; Hub.ZoneDone = false end })
+S3:Toggle({ Name = "ส่ง reel(false) หลังดึงครบ", Default = false, Callback = function(v) Hub.Flags.ReelFalse = v end })
 
 -- ===== LOOPS =====
 
@@ -225,29 +232,39 @@ table.insert(Hub.Conns, task.spawn(function()
     end
 end))
 
--- 3. Auto Fishing Loop
+-- 3. Auto Fishing Loop (ตามสคริปต์ตกปลาที่ใช้ได้)
+local function fishing()
+    return Hub.Running and Hub.Flags.AutoFish
+end
+
+local function sleep(seconds)
+    local finish = os.clock() + seconds
+    while fishing() and os.clock() < finish do task.wait() end
+    return fishing()
+end
+
+local function fishOnce()
+    if Hub.Flags.AutoZone and not Hub.ZoneDone then
+        Hub.ZoneDone = true
+        act("town", Hub.Flags.FishZone)
+        if not sleep(0.6) then return end
+    end
+    act("cast")
+    if not sleep(Hub.Flags.CastDelay) then return end
+    for _ = 1, Hub.Flags.MaxReel do
+        act("reel", true)
+        if not sleep(Hub.Flags.ReelInterval) then return end
+    end
+    if Hub.Flags.ReelFalse then act("reel", false) end
+    sleep(Hub.Flags.FishRest)
+end
+
 table.insert(Hub.Conns, task.spawn(function()
-    local zDone = false
     while Hub.Running do
         if Hub.Flags.AutoFish then
-            if not zDone then
-                zDone = true
-                act("town", Hub.Flags.FishZone)
-                task.wait(0.5)
-            end
-            pcall(function()
-                act("cast")
-                task.wait(Hub.Flags.CastDelay)
-                for _ = 1, Hub.Flags.MaxReel do
-                    if not Hub.Flags.AutoFish or not Hub.Running then break end
-                    act("reel", true)
-                    task.wait(Hub.Flags.ReelInterval)
-                end
-                act("reel", false)
-            end)
-            task.wait(Hub.Flags.FishRest)
+            fishOnce()
         else
-            zDone = false
+            Hub.ZoneDone = false
             task.wait(0.3)
         end
     end
