@@ -400,18 +400,27 @@ local UI = (function()
                 local value = text("TextLabel", r, tostring(o.Default), { Position = UDim2.fromScale(0.45, 0),
                     Size = UDim2.new(0.55, -10, 0, 42), TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Right })
                 local box = new("ScrollingFrame", { Position = UDim2.fromOffset(6, 44),
-                    Size = UDim2.new(1, -12, 0, math.min(#o.Options, 4) * 30), BackgroundTransparency = 1,
-                    ScrollBarThickness = 3, CanvasSize = UDim2.fromOffset(0, #o.Options * 30), Visible = false }, r)
+                    BackgroundTransparency = 1, ScrollBarThickness = 3, Visible = false }, r)
                 list(box, 0)
                 local function show(v)
                     box.Visible = v
                     r.Size = UDim2.new(1, 0, 0, v and (50 + box.Size.Y.Offset) or 42)
                 end
                 hit(r).Activated:Connect(function() show(not box.Visible) end)
-                for _, opt in ipairs(o.Options) do
-                    local b = text("TextButton", box, "   " .. opt, { Size = UDim2.new(1, -6, 0, 30), LayoutOrder = nextOrder() })
-                    b.Activated:Connect(function() value.Text = opt show(false) o.Callback(opt) end)
+                local function setOptions(options)
+                    for _, c in ipairs(box:GetChildren()) do
+                        if c:IsA("TextButton") then c:Destroy() end
+                    end
+                    box.Size = UDim2.new(1, -12, 0, math.min(#options, 4) * 30)
+                    box.CanvasSize = UDim2.fromOffset(0, #options * 30)
+                    for i, opt in ipairs(options) do
+                        local b = text("TextButton", box, "   " .. opt, { Size = UDim2.new(1, -6, 0, 30), LayoutOrder = i })
+                        b.Activated:Connect(function() value.Text = opt show(false) o.Callback(opt) end)
+                    end
+                    show(box.Visible)
                 end
+                setOptions(o.Options)
+                return setOptions
             end
             function S:Slider(o)
                 local r = row(60)
@@ -482,12 +491,29 @@ S1:Dropdown({ Name = "จำนวนครั้งต่อรอบ", Options
 
 local SQ = T1:Section("คิวอัปเลเวล (สูงสุด 4 ตัว)")
 local options = heroList()
+local setQueueOptions = {}
 for i = 1, 4 do
-    SQ:Dropdown({ Name = "คิว " .. i .. " : ฮีโร่", Options = options, Default = NONE, Callback = function(v) queue[i].id = heroIds[v] end })
+    setQueueOptions[i] = SQ:Dropdown({ Name = "คิว " .. i .. " : ฮีโร่", Options = options, Default = NONE, Callback = function(v) queue[i].id = heroIds[v] end })
 end
 
 S1:Toggle({ Name = "จัดทีมอัตโนมัติ (ตัวเลเวลสูงสุด)", Default = false, Callback = function(v) Hub.Flags.AutoTeam = v end })
 S1:Button({ Name = "กดอัปเลเวลตามคิว 1 ครั้ง", Callback = function() try(levelStep) end })
+
+-- รีเฟรชรายชื่อฮีโร่ในคิวตลอด (อัปเดตเมื่อรายชื่อเปลี่ยน)
+table.insert(Hub.Conns, task.spawn(function()
+    local last = table.concat(options, "\n")
+    while Hub.Running do
+        try(function()
+            local now = heroList()
+            local key = table.concat(now, "\n")
+            if #now > 1 and key ~= last then
+                last = key
+                for _, set in ipairs(setQueueOptions) do set(now) end
+            end
+        end)
+        task.wait(3)
+    end
+end))
 
 -- ===== หน้าต่างเช็ก/พิมพ์เลเวลเป้าหมาย =====
 local function make(class, parent, props)
