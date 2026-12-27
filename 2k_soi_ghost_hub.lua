@@ -664,6 +664,38 @@ do
         joined, Hub.InRaid, Hub.ZoneDone = false, false, false
     end
 
+    -- แตะปุ่ม "ลุยเลย!" บนจอ
+    local function tapRaid()
+        for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+            if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find("ลุยเลย") then
+                local n, visible = o, true
+                while n and n:IsA("GuiObject") do
+                    visible = visible and n.Visible
+                    n = n.Parent
+                end
+                local node = o
+                for _ = 1, 3 do
+                    if not (visible and node) then break end
+                    local b = node:IsA("TextButton") and node or node:FindFirstChildOfClass("TextButton")
+                    if b then
+                        local at, size = b.AbsolutePosition, b.AbsoluteSize
+                        local inset = game:GetService("GuiService"):GetGuiInset()
+                        local x, y = at.X + size.X / 2, at.Y + size.Y / 2 + inset.Y
+                        local vim = game:GetService("VirtualInputManager")
+                        vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                        task.wait(0.1)
+                        vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+                        print("[2K] แตะปุ่มลุยเลยที่", math.floor(x), math.floor(y))
+                        return true
+                    end
+                    node = node.Parent
+                end
+            end
+        end
+        print("[2K] หาปุ่มลุยเลยไม่เจอ")
+        return false
+    end
+
     table.insert(Hub.Conns, task.spawn(function()
         local lastSee, lastJoin = 0, 0
         while Hub.Running do
@@ -695,14 +727,24 @@ do
                     if a and a.mode then
                         a.show("raid")
                         task.wait(1)
-                        act("raid")
-                        print("[2K] กดลุยเลยแล้ว")
+                        local ui = Hub.UI
+                        ui:Toggle(false) -- ซ่อนเมนูไม่ให้บังปุ่ม
+                        task.wait(0.2)
+                        if not tapRaid() then act("raid") end
+                        task.wait(0.5)
+                        ui:Toggle(true)
                     else
-                        act("raid")
+                        local ui = Hub.UI
+                        ui:Toggle(false) -- ซ่อนเมนูไม่ให้บังปุ่ม
+                        task.wait(0.2)
+                        if not tapRaid() then act("raid") end
+                        task.wait(0.5)
+                        ui:Toggle(true)
                     end
                     task.wait(3)
                     p = getProfile()
                     joined = p ~= nil and p.mode == "raid"
+                    print("[2K] mode หลังกด:", p and p.mode)
                     if joined then
                         if a then pcall(a.show, "home") end
                     else
