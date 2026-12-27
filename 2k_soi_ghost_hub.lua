@@ -211,7 +211,234 @@ do
 end
 
 -- ===== UI (2K Prism) =====
-local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+local UI = (function()
+    local Input = game:GetService("UserInputService")
+    local PG = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+    local rgb = Color3.fromRGB
+    local BG, CARD, ROW = rgb(20, 22, 34), rgb(30, 33, 49), rgb(42, 46, 67)
+    local GOLD, TXT, DIM, RED = rgb(255, 204, 102), rgb(255, 255, 255), rgb(108, 103, 145), rgb(196, 62, 72)
+
+    local function new(class, props, parent)
+        local o = Instance.new(class)
+        if o:IsA("GuiObject") then o.BorderSizePixel = 0 end
+        for k, v in pairs(props) do o[k] = v end
+        o.Parent = parent
+        return o
+    end
+    local function round(o, r) new("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) return o end
+    local function list(o, gap, dir)
+        new("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder,
+            FillDirection = dir or Enum.FillDirection.Vertical }, o)
+    end
+    local ON = rgb(64, 196, 128)
+    local offs = {}
+    local NAMES = { HERO = "ฮีโร่", ["GACHA & DAILY"] = "สุ่ม & เควส", FISH = "ตกปลา" }
+    local order = 0
+    local function nextOrder() order = order + 1 return order end
+    local function text(class, parent, str, props)
+        local o = new(class, { Text = str, Font = Enum.Font.GothamBold, TextSize = 17, TextColor3 = TXT,
+            BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true }, parent)
+        for k, v in pairs(props or {}) do o[k] = v end
+        return o
+    end
+
+    local old = PG:FindFirstChild("TwoKHub")
+    if old then old:Destroy() end
+    local gui = new("ScreenGui", { Name = "TwoKHub", ResetOnSpawn = false, DisplayOrder = 999998 }, PG)
+
+    local win = round(new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(470, 330), BackgroundColor3 = BG, Active = true }, gui), 14)
+    new("UIStroke", { Color = GOLD, Thickness = 1, Transparency = 0.5 }, win)
+    local scale = new("UIScale", {}, win)
+    local cam = workspace.CurrentCamera
+    scale.Scale = math.min(1, (cam.ViewportSize.Y - 40) / 330, (cam.ViewportSize.X - 20) / 470)
+
+    local header = new("Frame", { Size = UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, Active = true }, win)
+    local title = text("TextLabel", header, "", { Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -60, 1, 0),
+        Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = GOLD })
+    local hide = round(text("TextButton", header, "—", { Position = UDim2.new(1, -40, 0, 6), Size = UDim2.fromOffset(32, 30),
+        BackgroundTransparency = 0, BackgroundColor3 = ROW, TextXAlignment = Enum.TextXAlignment.Center }))
+
+    local open = round(text("TextButton", gui, "2K", { Position = UDim2.new(0, 10, 0.35, 0), Size = UDim2.fromOffset(48, 48),
+        BackgroundTransparency = 0, BackgroundColor3 = BG, TextColor3 = GOLD, Font = Enum.Font.GothamBlack,
+        TextSize = 18, Visible = false, TextXAlignment = Enum.TextXAlignment.Center }), 24)
+    new("UIStroke", { Color = GOLD, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
+
+    local api = {}
+    function api:Toggle(v)
+        if v == nil then v = not win.Visible end
+        win.Visible, open.Visible = v, not v
+    end
+    hide.Activated:Connect(function() api:Toggle(false) end)
+    open.Activated:Connect(function() api:Toggle(true) end)
+
+    -- ลากหน้าต่าง
+    local conns, drag, slide = {}, nil, nil
+    local function isPress(i)
+        return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+    end
+    header.InputBegan:Connect(function(i)
+        if isPress(i) then drag = { at = i.Position, pos = win.Position } end
+    end)
+    conns[1] = Input.InputChanged:Connect(function(i)
+        if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+        if drag then
+            local d = i.Position - drag.at
+            win.Position = drag.pos + UDim2.fromOffset(d.X, d.Y)
+        elseif slide then
+            slide(i.Position.X)
+        end
+    end)
+    conns[2] = Input.InputEnded:Connect(function(i)
+        if isPress(i) then drag, slide = nil, nil end
+    end)
+
+    local tabBar = new("Frame", { Position = UDim2.fromOffset(10, 46), Size = UDim2.fromOffset(112, 224), BackgroundTransparency = 1 }, win)
+    list(tabBar, 6)
+    local body = new("Frame", { Position = UDim2.fromOffset(130, 46), Size = UDim2.new(1, -138, 1, -54), BackgroundTransparency = 1 }, win)
+
+    local stop = round(text("TextButton", win, "ปิดออโต้ทั้งหมด", { Position = UDim2.new(0, 10, 1, -48),
+        Size = UDim2.fromOffset(112, 40), BackgroundTransparency = 0, BackgroundColor3 = RED, TextSize = 15,
+        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Center }))
+    stop.Activated:Connect(function() for _, f in ipairs(offs) do f() end end)
+
+    local pages = {}
+    local function select(t)
+        for _, p in ipairs(pages) do
+            local on = p == t
+            p.page.Visible = on
+            p.btn.BackgroundColor3 = on and GOLD or CARD
+            p.btn.TextColor3 = on and BG or TXT
+        end
+    end
+
+    function api:SetTitle(s) title.Text = s end
+
+    function api:Tab(name)
+        local t = {}
+        t.btn = round(text("TextButton", tabBar, NAMES[name] or name, { LayoutOrder = nextOrder(), BackgroundTransparency = 0,
+            Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center }))
+        t.page = new("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScrollBarThickness = 3,
+            ScrollBarImageColor3 = GOLD, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollingDirection = Enum.ScrollingDirection.Y }, body)
+        list(t.page, 8)
+        table.insert(pages, t)
+        t.btn.Size = UDim2.new(1, 0, 0, 42)
+        t.btn.Activated:Connect(function() select(t) end)
+        select(pages[1])
+
+        function t:Section(secName)
+            local card = round(new("Frame", { Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = CARD, LayoutOrder = nextOrder() }, t.page), 10)
+            list(card, 6)
+            new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+                PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, card)
+            text("TextLabel", card, secName, { Size = UDim2.new(1, 0, 0, 20), Font = Enum.Font.GothamBold,
+                TextColor3 = GOLD, LayoutOrder = nextOrder() })
+
+            local function row(h)
+                return round(new("Frame", { Size = UDim2.new(1, 0, 0, h or 42), BackgroundColor3 = ROW,
+                    LayoutOrder = nextOrder() }, card))
+            end
+            local function label(r, str, w)
+                return text("TextLabel", r, str, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(w or 1, -20, 0, 42) })
+            end
+            local function hit(r)
+                return text("TextButton", r, "", { Size = UDim2.new(1, 0, 0, 42) })
+            end
+
+            local S = {}
+            function S:Toggle(o)
+                local r, on = row(), o.Default == true
+                label(r, o.Name).Size = UDim2.new(1, -70, 1, 0)
+                local track = round(new("Frame", { Position = UDim2.new(1, -52, 0.5, -11), Size = UDim2.fromOffset(42, 22) }, r), 11)
+                local knob = round(new("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = TXT }, track), 9)
+                local function draw()
+                    track.BackgroundColor3 = on and ON or DIM
+                    knob.Position = UDim2.fromOffset(on and 22 or 2, 2)
+                end
+                draw()
+                hit(r).Activated:Connect(function() on = not on draw() o.Callback(on) end)
+                if not o.Default then
+                    table.insert(offs, function() if on then on = false draw() o.Callback(false) end end)
+                end
+            end
+            function S:Button(o)
+                local r = row()
+                r.BackgroundColor3 = rgb(70, 58, 130)
+                local b = hit(r)
+                b.Text, b.TextXAlignment = o.Name, Enum.TextXAlignment.Center
+                b.Activated:Connect(function() task.spawn(o.Callback) end)
+            end
+            function S:Dropdown(o)
+                local r = row()
+                r.ClipsDescendants = true
+                label(r, o.Name, 0.45)
+                local value = text("TextLabel", r, tostring(o.Default), { Position = UDim2.fromScale(0.45, 0),
+                    Size = UDim2.new(0.55, -10, 0, 42), TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Right })
+                local box = new("ScrollingFrame", { Position = UDim2.fromOffset(6, 44),
+                    Size = UDim2.new(1, -12, 0, math.min(#o.Options, 4) * 30), BackgroundTransparency = 1,
+                    ScrollBarThickness = 3, CanvasSize = UDim2.fromOffset(0, #o.Options * 30), Visible = false }, r)
+                list(box, 0)
+                local function show(v)
+                    box.Visible = v
+                    r.Size = UDim2.new(1, 0, 0, v and (50 + box.Size.Y.Offset) or 42)
+                end
+                hit(r).Activated:Connect(function() show(not box.Visible) end)
+                for _, opt in ipairs(o.Options) do
+                    local b = text("TextButton", box, "   " .. opt, { Size = UDim2.new(1, -6, 0, 30), LayoutOrder = nextOrder() })
+                    b.Activated:Connect(function() value.Text = opt show(false) o.Callback(opt) end)
+                end
+            end
+            function S:Slider(o)
+                local r = row(60)
+                local l = label(r, "")
+                l.Size = UDim2.new(1, -20, 0, 30)
+                local track = round(new("TextButton", { Text = "", AutoButtonColor = false, Position = UDim2.new(0, 12, 0, 40),
+                    Size = UDim2.new(1, -24, 0, 10), BackgroundColor3 = DIM }, r), 5)
+                local fill = round(new("Frame", { BackgroundColor3 = GOLD }, track), 5)
+                local value
+                local function set(v, fire)
+                    v = math.clamp(o.Min + math.floor((v - o.Min) / o.Step + 0.5) * o.Step, o.Min, o.Max)
+                    if v == value then return end
+                    value = v
+                    l.Text = o.Name .. " : " .. v
+                    fill.Size = UDim2.fromScale((v - o.Min) / (o.Max - o.Min), 1)
+                    if fire then o.Callback(v) end
+                end
+                set(o.Default)
+                track.InputBegan:Connect(function(i)
+                    if not isPress(i) then return end
+                    t.page.ScrollingEnabled = false
+                    slide = function(x)
+                        set(o.Min + (o.Max - o.Min) * math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1), true)
+                    end
+                    slide(i.Position.X)
+                end)
+                conns[#conns + 1] = Input.InputEnded:Connect(function(i)
+                    if isPress(i) then t.page.ScrollingEnabled = true end
+                end)
+            end
+            return S
+        end
+        return t
+    end
+
+    function api:Destroy()
+        for _, c in ipairs(conns) do c:Disconnect() end
+        gui:Destroy()
+    end
+
+    function api:AddSettingsTab()
+        local s = self:Tab("ตั้งค่า"):Section("หน้าต่าง")
+        s:Slider({ Name = "ขนาด (%)", Min = 60, Max = 130, Step = 10,
+            Default = math.floor(scale.Scale * 10 + 0.5) * 10, Callback = function(v) scale.Scale = v / 100 end })
+        s:Button({ Name = "ปิดสคริปต์", Callback = function() getgenv().TwoK.Stop() end })
+    end
+
+    return api
+end)()
 Hub.UI = UI
 UI:SetTitle("2K | ซอยนี้มีผีบุก — Master Hub")
 
