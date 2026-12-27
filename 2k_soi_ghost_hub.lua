@@ -48,12 +48,17 @@ local function allow(limit)
     return true
 end
 
+Hub.Stats = { sold = 0, roll = 0, raid = 0, lv = 0 }
+
 local function act(...)
     while not allow(8) do
         if not Hub.Running then return false end
         task.wait()
     end
     local args = table.pack(...)
+    local st = Hub.Stats
+    if args[1] == "roll" then st.roll = st.roll + (args[2] or 1) end
+    if args[1] == "sellbag" then st.sold = st.sold + #args[2] end
     return (pcall(function()
         Act:FireServer(table.unpack(args, 1, args.n))
     end))
@@ -605,10 +610,9 @@ Hub.OpenGacha = openGacha
 -- ===== ขายอุปกรณ์ =====
 do
     local S = T1:Section("ขายอุปกรณ์")
-    local pick = {}
-    for _, r in ipairs({ { "C", "คอมมอน" }, { "R", "แรร์" }, { "E", "เอพิก" } }) do
-        S:Toggle({ Name = "ขายระดับ" .. r[2], Default = false, Callback = function(v) pick[r[1]] = v or nil end })
-    end
+    local pick = { C = true, R = true }
+    local auto = false
+    S:Toggle({ Name = "ขายอัตโนมัติ (คอมมอน+แรร์)", Default = false, Callback = function(v) auto = v end })
 
     -- ข้ามของที่ล็อก ใส่อยู่ อยู่ในทีม ตีบวกแล้ว หรือมีเลขประจำชิ้น
     local function sellable()
@@ -624,29 +628,22 @@ do
         return ids
     end
 
-    local function say(msg)
-        print("[2K]", msg)
-        local a = findApp()
-        if a and a.toast then pcall(a.toast, msg) end
-    end
-
-    local armed, at = nil, 0
-    S:Button({ Name = "ขายเลย (กด 2 ครั้ง)", Callback = function()
-        try(function()
-            local ids = sellable()
-            if not ids then return say("อ่านกระเป๋าไม่ได้") end
-            if #ids == 0 then armed = nil return say("ไม่มีของให้ขาย") end
-            local key = table.concat(ids, ",")
-            if armed == key and os.clock() - at < 5 then
-                armed = nil
-                act("sellbag", ids)
-                say("ส่งคำสั่งขาย " .. #ids .. " ชิ้นแล้ว")
-            else
-                armed, at = key, os.clock()
-                say("จะขาย " .. #ids .. " ชิ้น กดอีกครั้งเพื่อยืนยัน")
+    table.insert(Hub.Conns, task.spawn(function()
+        local at = 0
+        while Hub.Running do
+            if auto and os.clock() - at > 30 then
+                at = os.clock()
+                try(function()
+                    local ids = sellable()
+                    if ids and #ids > 0 then
+                        act("sellbag", ids)
+                        print("[2K] ขายอัตโนมัติ", #ids, "ชิ้น")
+                    end
+                end)
             end
-        end)
-    end })
+            task.wait(1)
+        end
+    end))
 end
 
 -- ===== ลงเรดอัตโนมัติ =====
@@ -711,15 +708,16 @@ do
         end
     end
 
-    S:Slider({ Name = "เลิกล่าหลังจบกี่รอบ", Min = 1, Max = 15, Step = 1, Default = 1, Callback = function(v) Hub.Flags.RaidLeaveAt = v end })
     -- เลขรอบวนกลับ = จบการตี 1 ครั้ง ให้กดเลิกล่า
     table.insert(Hub.Conns, task.spawn(function()
         local last
         while Hub.Running do
-            if Hub.Flags.AutoRaid and not Hub.Flags.RaidRepeat then
+            if Hub.Flags.AutoRaid then
                 try(function()
                     local n = readRound()
-                    if n and n ~= last and (n > (Hub.Flags.RaidLeaveAt or 1) or (last and n < last)) then
+                    local ended = n and last and n < last
+                    if ended then Hub.Stats.raid = Hub.Stats.raid + 1 end
+                    if ended and not Hub.Flags.RaidRepeat then
                         print("[2K] จบ 1 ครั้งแล้ว กดเลิกล่า")
                         done = true
                         local ui = Hub.UI
@@ -925,15 +923,9 @@ end
 
 local function skipButton()
     for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
-        if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find("ข้าม") and o.Text:find("▸") and shown(o) then
-            local node = o
-            for _ = 1, 3 do
-                if not node then break end
-                if node:IsA("TextButton") then return node end
-                local child = node:FindFirstChildOfClass("TextButton")
-                if child then return child end
-                node = node.Parent
-            end
+        if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text:find("ข้าม", 1, true) and #o.Text < 60
+            and not o:FindFirstAncestor("TwoKHub") and shown(o) then
+            return o
         end
     end
 end
@@ -942,16 +934,72 @@ table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoSkip then
             try(function()
-                local b = skipButton()
-                if not b then return end
-                if not firesignal then warn("[2K] ตัวรันไม่รองรับ firesignal") return end
-                firesignal(b.Activated)
-                firesignal(b.MouseButton1Click)
+                local o = skipButton()
+                if not o then return end
+                print("[2K] เจอปุ่มข้าม:", o.Text, o:GetFullName())
+                local b, node = nil, o
+                for _ = 1, 3 do
+                    if not node then break end
+                    b = node:IsA("GuiButton") and node or node:FindFirstChildWhichIsA("GuiButton")
+                    if b then break end
+                    node = node.Parent
+                end
+                local t = b or o
+                if b and firesignal then firesignal(b.Activated) end
+                local at, size = t.AbsolutePosition, t.AbsoluteSize
+                local inset = game:GetService("GuiService"):GetGuiInset()
+                local x, y = at.X + size.X / 2, at.Y + size.Y / 2 + inset.Y
+                local vim = game:GetService("VirtualInputManager")
+                vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                task.wait(0.05)
+                vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
             end)
         end
-        task.wait(0.5)
+        task.wait(0.7)
     end
 end))
+
+-- ===== สรุปงาน =====
+do
+    local S = T2:Section("สรุปงาน")
+    local started = os.date("%d/%m %H:%M")
+    local file = "2K_log_" .. os.date("%m%d_%H%M") .. ".txt"
+
+    local function summary()
+        local st = Hub.Stats
+        return "เริ่ม " .. started .. " ถึง " .. os.date("%H:%M")
+            .. "\nขายของ " .. st.sold .. " ชิ้น\nอัปเลเวล " .. st.lv .. " เลเวล"
+            .. "\nจบเรด " .. st.raid .. " ครั้ง\nสุ่ม " .. st.roll .. " ครั้ง"
+    end
+
+    S:Button({ Name = "ดูสรุปงาน", Callback = function()
+        local text = summary()
+        print("[2K] " .. text)
+        if setclipboard then setclipboard(text) end
+        local a = findApp()
+        if a and a.toast then pcall(a.toast, (text:gsub("\n", " | "))) end
+    end })
+
+    table.insert(Hub.Conns, task.spawn(function()
+        local lastLv, saved = {}, 0
+        while Hub.Running do
+            try(function()
+                local p = getProfile()
+                if p and p.lv then
+                    for id, lv in pairs(p.lv) do
+                        if lastLv[id] and lv > lastLv[id] then Hub.Stats.lv = Hub.Stats.lv + lv - lastLv[id] end
+                        lastLv[id] = lv
+                    end
+                end
+                if writefile and os.clock() - saved > 30 then
+                    saved = os.clock()
+                    writefile(file, summary())
+                end
+            end)
+            task.wait(3)
+        end
+    end))
+end
 
 -- Anti-AFK
 Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
