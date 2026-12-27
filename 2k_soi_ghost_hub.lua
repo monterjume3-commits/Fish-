@@ -16,14 +16,12 @@ Hub.Flags = {
     -- Auto Up
     AutoUp     = false,
     AutoStar   = false,
-    TargetHero = "All",
     UpCount    = 1,
     -- Auto Team
     AutoTeam   = false,
     -- Auto Gacha / Roll
     AutoRoll   = false,
     AutoSkip   = true,
-    RollType   = "ticket", -- ticket / gem
     -- Auto Farm & Daily
     AutoDaily  = false,
     AutoQuest  = false,
@@ -75,8 +73,27 @@ local function findProfile()
     return nil
 end
 
+-- หาตัวคุมหน้าจอของเกม แล้วใช้ show("capsule") เปิดหน้าตู้หมุนไข่
+local app
+local function findApp()
+    if app then return app end
+    if not getgc then return nil end
+    for _, v in pairs(getgc(true)) do
+        if type(v) == "table" and type(rawget(v, "show")) == "function" then
+            local pages = rawget(v, "p")
+            if type(pages) == "table" and rawget(pages, "capsule") and rawget(v, "tabs") then
+                app = v
+                return app
+            end
+        end
+    end
+    return nil
+end
+
 local cached, cachedAt = nil, 0
 local function getProfile()
+    local a = findApp()
+    if a and a.P then return a.P end -- ข้อมูลล่าสุดของเกม
     if cached and os.clock() - cachedAt < 3 then return cached end
     if not getgc then warn("[2K] ตัวรันไม่รองรับ getgc") return nil end
     cached, cachedAt = findProfile(), os.clock()
@@ -89,24 +106,72 @@ local function try(f)
     if not ok then warn("[2K] error:", err) end
 end
 
--- ฮีโร่ที่จะอัป: ตัวที่เลือก หรือทุกตัว
-local function targets(p)
-    local t = Hub.Flags.TargetHero
-    local out = {}
-    for id in pairs(p.lv) do
-        if t == "All" or tostring(id) == t then table.insert(out, id) end
-    end
-    return out
+local function shared(name)
+    local ok, m = pcall(function() return require(RS.Shared[name]) end)
+    return ok and m or nil
 end
+local Config, Eco = shared("Config"), shared("Eco")
+
+local MAX_LV = (Eco and Eco.MAX_LV) or 500
+local NONE = "ไม่เลือก"
+local heroIds = {} -- ชื่อในเมนู -> รหัสฮีโร่
+local queue = {}
+for i = 1, 4 do queue[i] = { id = nil, target = math.min(100, MAX_LV) } end
 
 local function heroList()
-    local list = { "All" }
+    local list = {}
     local p = getProfile()
     if p and p.lv then
-        for id in pairs(p.lv) do table.insert(list, tostring(id)) end
+        for id in pairs(p.lv) do
+            local h = Config and Config.HEROES and Config.HEROES[id]
+            local label = h and h.name and (h.name .. " [" .. tostring(id) .. "]") or tostring(id)
+            heroIds[label] = id
+            table.insert(list, label)
+        end
         table.sort(list)
     end
+    table.insert(list, 1, NONE)
     return list
+end
+
+-- อัปตัวแรกในคิวที่ยังไม่ถึงเป้าหมาย
+local function levelStep()
+    local p = getProfile()
+    if not p or not p.lv then return end
+    for i, q in ipairs(queue) do
+        local lv = q.id and p.lv[q.id]
+        if lv and lv < q.target then
+            local n = math.min(Hub.Flags.UpCount, q.target - lv)
+            -- เหรียญไม่พอสำหรับหลายเลเวล ให้อัปทีละ 1
+            if n > 1 and Eco and Eco.upN and p.coin then
+                local got, cost = Eco.upN(lv, n)
+                n = (got > 0 and cost <= p.coin) and got or 1
+            end
+            act("up", q.id, n)
+            return
+        end
+    end
+end
+
+-- เพิ่มดาวทุกตัวที่ตัวซ้ำพอ
+local function starAll()
+    local p = getProfile()
+    if not p or not p.dup or not p.lv then return end
+    if not (Eco and Eco.starCost and Config and Config.INFO) then
+        warn("[2K] อ่านเงื่อนไขเพิ่มดาวของเกมไม่ได้")
+        return
+    end
+    for id, dup in pairs(p.dup) do
+        if not Hub.Running or not Hub.Flags.AutoStar then return end
+        local lv, info = p.lv[id], Config.INFO[id]
+        if lv and info then
+            local need = Eco.starCost(info.tier, ((p.star and p.star[id]) or 0) + 1, lv)
+            if need and dup >= need then
+                act("star", id)
+                task.wait(0.5)
+            end
+        end
+    end
 end
 
 -- ===== LOADING =====
@@ -161,25 +226,27 @@ end
 local T1 = UI:Tab("HERO")
 local S1 = T1:Section("อัปเกรด & จัดทีม")
 
-S1:Dropdown({ Name = "ฮีโร่ที่จะอัป", Options = heroList(), Default = "All", Callback = function(v) Hub.Flags.TargetHero = v end })
-S1:Toggle({ Name = "เพิ่มดาวอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoStar = v end })
-S1:Toggle({ Name = "อัปเลเวลฮีโร่อัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoUp = v end })
+S1:Toggle({ Name = "เพิ่มดาวอัตโนมัติ (ทุกตัวที่เพิ่มได้)", Default = false, Callback = function(v) Hub.Flags.AutoStar = v end })
+S1:Toggle({ Name = "อัปเลเวลตามคิว", Default = false, Callback = function(v) Hub.Flags.AutoUp = v end })
 S1:Dropdown({ Name = "จำนวนครั้งต่อรอบ", Options = { "1", "50" }, Default = "1", Callback = function(v) Hub.Flags.UpCount = tonumber(v) or 1 end })
+
+local SQ = T1:Section("คิวอัปเลเวล (สูงสุด 4 ตัว)")
+local options = heroList()
+for i = 1, 4 do
+    SQ:Dropdown({ Name = "คิว " .. i .. " : ฮีโร่", Options = options, Default = NONE, Callback = function(v) queue[i].id = heroIds[v] end })
+    SQ:Slider({ Name = "คิว " .. i .. " : อัปถึงเลเวล", Min = 5, Max = MAX_LV, Step = 5, Default = queue[i].target, Callback = function(v) queue[i].target = v end })
+end
+
 S1:Toggle({ Name = "จัดทีมอัตโนมัติ (ตัวเลเวลสูงสุด)", Default = false, Callback = function(v) Hub.Flags.AutoTeam = v end })
-S1:Button({ Name = "กดอัปเลเวลทันที 1 ครั้ง", Callback = function()
-    local p = getProfile()
-    if not p then return end
-    for _, id in ipairs(targets(p)) do act("up", id, Hub.Flags.UpCount) task.wait(0.1) end
-end })
+S1:Button({ Name = "กดอัปเลเวลตามคิว 1 ครั้ง", Callback = function() try(levelStep) end })
 
 local T2 = UI:Tab("GACHA & DAILY")
 local S2 = T2:Section("สุ่ม & เควสประจำวัน")
 
-S2:Dropdown({ Name = "ประเภทสุ่ม", Options = { "ticket", "gem" }, Default = "ticket", Callback = function(v) Hub.Flags.RollType = v end })
 S2:Button({ Name = "ทดสอบสุ่ม 1 ครั้ง (ใช้ตั๋ว 1 ใบ)", Callback = function() act("roll", 1, false) end })
 S2:Button({ Name = "ทดสอบเปิดหน้าสุ่ม", Callback = function() if Hub.OpenGacha then print("[2K] เปิดหน้าสุ่ม:", Hub.OpenGacha()) end end })
 S2:Toggle({ Name = "ข้ามคัทซีนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoSkip = v end })
-S2:Toggle({ Name = "สุ่มกาชาอัตโนมัติ (x10)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
+S2:Toggle({ Name = "สุ่มอัตโนมัติ x10 (ตั๋ว แล้วเพชร)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
 S2:Toggle({ Name = "รับของรางวัลรายวัน", Default = false, Callback = function(v) Hub.Flags.AutoDaily = v end })
 S2:Toggle({ Name = "เคลมเควสอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoQuest = v end })
 S2:Toggle({ Name = "เคลมอัลบั้มอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoAlbum = v end })
@@ -217,23 +284,6 @@ local function albumKeys()
     return albumCache
 end
 
--- หาตัวคุมหน้าจอของเกม แล้วใช้ show("capsule") เปิดหน้าตู้หมุนไข่
-local app
-local function findApp()
-    if app then return app end
-    if not getgc then return nil end
-    for _, v in pairs(getgc(true)) do
-        if type(v) == "table" and type(rawget(v, "show")) == "function" then
-            local pages = rawget(v, "p")
-            if type(pages) == "table" and rawget(pages, "capsule") and rawget(v, "tabs") then
-                app = v
-                return app
-            end
-        end
-    end
-    return nil
-end
-
 local function openGacha()
     local a = findApp()
     if not a then warn("[2K] หาตัวคุมหน้าจอของเกมไม่เจอ") return false end
@@ -249,33 +299,18 @@ Hub.OpenGacha = openGacha
 
 -- ===== LOOPS =====
 
--- 1. Auto Up & Team
+-- 1. อัปเลเวลตามคิว
 table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
-        if Hub.Flags.AutoUp then
-            try(function()
-                local p = getProfile()
-                if p and p.lv then
-                    for _, id in ipairs(targets(p)) do
-                        if not Hub.Running or not Hub.Flags.AutoUp then break end
-                        act("up", id, Hub.Flags.UpCount)
-                        task.wait(0.2)
-                    end
-                end
-            end)
-        end
-        if Hub.Flags.AutoStar then
-            try(function()
-                local p = getProfile()
-                if p then
-                    for _, id in ipairs(targets(p)) do
-                        if not Hub.Running or not Hub.Flags.AutoStar then break end
-                        act("star", id)
-                        task.wait(0.3)
-                    end
-                end
-            end)
-        end
+        if Hub.Flags.AutoUp then try(levelStep) end
+        task.wait(0.5)
+    end
+end))
+
+-- เพิ่มดาว & จัดทีม
+table.insert(Hub.Conns, task.spawn(function()
+    while Hub.Running do
+        if Hub.Flags.AutoStar then try(starAll) end
         if Hub.Flags.AutoTeam then
             try(function()
                 local p = getProfile()
@@ -297,17 +332,27 @@ end))
 table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoRoll then
-            -- ไม่เช็กยอดเอง ให้เซิร์ฟเวอร์เป็นคนตรวจ
-            local useGem = Hub.Flags.RollType == "gem"
-            print("[2K] ส่งคำสั่งสุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
             try(function()
-                if not openGacha() then
-                    warn("[2K] ยังไม่อยู่หน้าสุ่ม จึงยังไม่สุ่ม")
-                elseif Hub.Running and Hub.Flags.AutoRoll then
+                local a = findApp()
+                local d = a and a.P -- ข้อมูลล่าสุดที่เกมใช้อยู่
+                if not d then warn("[2K] อ่านยอดตั๋ว/เพชรไม่ได้") return end
+
+                local useGem
+                if (d.ticket or 0) >= 10 then
+                    useGem = false
+                elseif (d.gem or 0) >= 10000 then
+                    useGem = true
+                end
+
+                if useGem == nil then
+                    -- ไม่พอทั้งคู่: ออกจากหน้าสุ่มกลับหน้าแรก
+                    if a.page == "capsule" then a.show("home") end
+                elseif openGacha() and Hub.Running and Hub.Flags.AutoRoll then
+                    print("[2K] สุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
                     act("roll", 10, useGem)
+                    task.wait(8) -- รอคัทซีนจบ
                 end
             end)
-            task.wait(8) -- รอคัทซีนจบ
         end
         if Hub.Flags.AutoDaily then pcall(function() act("daily") end); task.wait(1) end
         if Hub.Flags.AutoQuest then
