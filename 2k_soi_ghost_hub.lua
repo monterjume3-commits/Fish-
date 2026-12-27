@@ -49,6 +49,11 @@ local function allow(limit)
 end
 
 Hub.Stats = { sold = 0, roll = 0, raid = 0, lv = 0 }
+Hub.Logs = {}
+function Hub.Log(msg)
+    table.insert(Hub.Logs, os.date("%H:%M:%S") .. "  " .. msg)
+    if #Hub.Logs > 100 then table.remove(Hub.Logs, 1) end
+end
 
 local function act(...)
     while not allow(8) do
@@ -57,8 +62,14 @@ local function act(...)
     end
     local args = table.pack(...)
     local st = Hub.Stats
-    if args[1] == "roll" then st.roll = st.roll + (args[2] or 1) end
-    if args[1] == "sellbag" then st.sold = st.sold + #args[2] end
+    if args[1] == "roll" then
+        st.roll = st.roll + (args[2] or 1)
+        Hub.Log("สุ่ม " .. (args[2] or 1) .. " ครั้ง")
+    end
+    if args[1] == "sellbag" then
+        st.sold = st.sold + #args[2]
+        Hub.Log("ขายของ " .. #args[2] .. " ชิ้น")
+    end
     return (pcall(function()
         Act:FireServer(table.unpack(args, 1, args.n))
     end))
@@ -369,9 +380,10 @@ local UI = (function()
                     table.insert(offs, function() if on then on = false draw() o.Callback(false) end end)
                 end
             end
-            function S:Label(str)
-                local r = row(42)
+            function S:Label(str, h)
+                local r = row(h or 42)
                 local l = text("TextLabel", r, str, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0) })
+                if h then l.TextSize, l.TextYAlignment = 13, Enum.TextYAlignment.Top end
                 return function(v) l.Text = v end
             end
             function S:Button(o)
@@ -441,10 +453,12 @@ local UI = (function()
     end
 
     function api:AddSettingsTab()
-        local s = self:Tab("ตั้งค่า"):Section("หน้าต่าง")
+        local t = self:Tab("ตั้งค่า")
+        local s = t:Section("หน้าต่าง")
         s:Slider({ Name = "ขนาด (%)", Min = 60, Max = 130, Step = 10,
             Default = math.floor(scale.Scale * 10 + 0.5) * 10, Callback = function(v) scale.Scale = v / 100 end })
         s:Button({ Name = "ปิดสคริปต์", Callback = function() getgenv().TwoK.Stop() end })
+        return t
     end
 
     return api
@@ -961,61 +975,6 @@ table.insert(Hub.Conns, task.spawn(function()
     end
 end))
 
--- ===== สรุปงาน =====
-do
-    local S = T2:Section("สรุปงาน")
-    local started = os.date("%d/%m %H:%M")
-    local file = "2K_log_" .. os.date("%m%d_%H%M") .. ".txt"
-
-    local function summary()
-        local st = Hub.Stats
-        return "เริ่ม " .. started .. " ถึง " .. os.date("%H:%M")
-            .. "\nขายของ " .. st.sold .. " ชิ้น\nอัปเลเวล " .. st.lv .. " เลเวล"
-            .. "\nจบเรด " .. st.raid .. " ครั้ง\nสุ่ม " .. st.roll .. " ครั้ง"
-    end
-
-    local showSold, showLv = S:Label("ขายของ : 0 ชิ้น"), S:Label("อัปเลเวล : 0 เลเวล")
-    local showRaid, showRoll = S:Label("จบเรด : 0 ครั้ง"), S:Label("สุ่ม : 0 ครั้ง")
-    table.insert(Hub.Conns, task.spawn(function()
-        while Hub.Running do
-            local st = Hub.Stats
-            showSold("ขายของ : " .. st.sold .. " ชิ้น")
-            showLv("อัปเลเวล : " .. st.lv .. " เลเวล")
-            showRaid("จบเรด : " .. st.raid .. " ครั้ง")
-            showRoll("สุ่ม : " .. st.roll .. " ครั้ง")
-            task.wait(1)
-        end
-    end))
-
-    S:Button({ Name = "คัดลอกสรุปงาน", Callback = function()
-        local text = summary()
-        print("[2K] " .. text)
-        if setclipboard then setclipboard(text) end
-        local a = findApp()
-        if a and a.toast then pcall(a.toast, (text:gsub("\n", " | "))) end
-    end })
-
-    table.insert(Hub.Conns, task.spawn(function()
-        local lastLv, saved = {}, 0
-        while Hub.Running do
-            try(function()
-                local p = getProfile()
-                if p and p.lv then
-                    for id, lv in pairs(p.lv) do
-                        if lastLv[id] and lv > lastLv[id] then Hub.Stats.lv = Hub.Stats.lv + lv - lastLv[id] end
-                        lastLv[id] = lv
-                    end
-                end
-                if writefile and os.clock() - saved > 30 then
-                    saved = os.clock()
-                    writefile(file, summary())
-                end
-            end)
-            task.wait(3)
-        end
-    end))
-end
-
 -- Anti-AFK
 Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
     pcall(function()
@@ -1024,5 +983,69 @@ Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
     end)
 end)
 
-UI:AddSettingsTab()
+local settings = UI:AddSettingsTab()
+
+-- ===== สรุปงาน (Log) =====
+do
+    local S = settings:Section("สรุปงาน (Log)")
+    local started = os.date("%d/%m %H:%M")
+    local file = "2K_log_" .. os.date("%m%d_%H%M") .. ".txt"
+
+    local function summary()
+        local st = Hub.Stats
+        return "เริ่ม " .. started .. " ถึง " .. os.date("%H:%M")
+            .. "\nขายของ " .. st.sold .. " ชิ้น | อัปเลเวล " .. st.lv
+            .. "\nจบเรด " .. st.raid .. " ครั้ง | สุ่ม " .. st.roll .. " ครั้ง"
+    end
+    local function full()
+        return summary() .. "\n\n" .. table.concat(Hub.Logs, "\n")
+    end
+
+    local showSum = S:Label("", 62)
+    local showLog = S:Label("", 200)
+
+    S:Button({ Name = "คัดลอก Log", Callback = function()
+        if setclipboard then setclipboard(full()) else print(full()) end
+    end })
+    S:Button({ Name = "ล้าง Log", Callback = function() table.clear(Hub.Logs) end })
+
+    table.insert(Hub.Conns, task.spawn(function()
+        local lastLv, lastRaid, saved, checked = {}, 0, 0, 0
+        while Hub.Running do
+            try(function()
+                if os.clock() - checked > 3 then
+                    checked = os.clock()
+                    local p = getProfile()
+                    for id, lv in pairs(p and p.lv or {}) do
+                        local old = lastLv[id]
+                        if old and lv > old then
+                            local h = Config and Config.HEROES and Config.HEROES[id]
+                            Hub.Stats.lv = Hub.Stats.lv + lv - old
+                            Hub.Log((h and h.name or tostring(id)) .. " Lv." .. old .. " → " .. lv)
+                        end
+                        lastLv[id] = lv
+                    end
+                end
+                if Hub.Stats.raid > lastRaid then
+                    lastRaid = Hub.Stats.raid
+                    Hub.Log("จบเรด ครั้งที่ " .. lastRaid)
+                end
+
+                local lines = {}
+                for i = #Hub.Logs, math.max(1, #Hub.Logs - 9), -1 do
+                    table.insert(lines, Hub.Logs[i])
+                end
+                showSum(summary())
+                showLog(#lines > 0 and table.concat(lines, "\n") or "ยังไม่มีรายการ")
+
+                if writefile and os.clock() - saved > 30 then
+                    saved = os.clock()
+                    writefile(file, full())
+                end
+            end)
+            task.wait(1)
+        end
+    end))
+end
+
 UI:Toggle(true)
