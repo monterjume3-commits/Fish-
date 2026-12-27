@@ -177,6 +177,7 @@ local S2 = T2:Section("สุ่ม & เควสประจำวัน")
 
 S2:Dropdown({ Name = "ประเภทสุ่ม", Options = { "ticket", "gem" }, Default = "ticket", Callback = function(v) Hub.Flags.RollType = v end })
 S2:Button({ Name = "ทดสอบสุ่ม 1 ครั้ง (ใช้ตั๋ว 1 ใบ)", Callback = function() act("roll", 1, false) end })
+S2:Button({ Name = "ทดสอบเปิดหน้าสุ่ม", Callback = function() if Hub.OpenGacha then print("[2K] เปิดหน้าสุ่ม:", Hub.OpenGacha()) end end })
 S2:Toggle({ Name = "ข้ามคัทซีนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoSkip = v end })
 S2:Toggle({ Name = "สุ่มกาชาอัตโนมัติ (x10)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
 S2:Toggle({ Name = "รับของรางวัลรายวัน", Default = false, Callback = function(v) Hub.Flags.AutoDaily = v end })
@@ -216,38 +217,35 @@ local function albumKeys()
     return albumCache
 end
 
--- กดแท็บ "สุ่ม" ด้านล่างเพื่อเข้าหน้าตู้กาชา
-local function openGacha()
-    if not firesignal then warn("[2K] ตัวรันไม่รองรับ firesignal") return end
-    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
-        if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == "สุ่ม" then
-            local node = o
-            for _ = 1, 3 do
-                if not node then break end
-                local b = node:IsA("TextButton") and node or node:FindFirstChildOfClass("TextButton")
-                if b then
-                    firesignal(b.Activated)
-                    firesignal(b.MouseButton1Click)
-                    return
-                end
-                node = node.Parent
+-- หาตัวคุมหน้าจอของเกม แล้วใช้ show("capsule") เปิดหน้าตู้หมุนไข่
+local app
+local function findApp()
+    if app then return app end
+    if not getgc then return nil end
+    for _, v in pairs(getgc(true)) do
+        if type(v) == "table" and type(rawget(v, "show")) == "function" then
+            local pages = rawget(v, "p")
+            if type(pages) == "table" and rawget(pages, "capsule") and rawget(v, "tabs") then
+                app = v
+                return app
             end
         end
     end
-    warn("[2K] หาปุ่มแท็บสุ่มไม่เจอ")
+    return nil
 end
 
--- ตอนนี้อยู่หน้าตู้หมุนไข่หรือยัง
-local function onGachaPage()
-    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
-        if o:IsA("TextLabel") and o.Text:find("ตู้หมุนไข่") then
-            local n = o
-            while n and n:IsA("GuiObject") and n.Visible do n = n.Parent end
-            if n and not n:IsA("GuiObject") then return true end
-        end
+local function openGacha()
+    local a = findApp()
+    if not a then warn("[2K] หาตัวคุมหน้าจอของเกมไม่เจอ") return false end
+    if a.page ~= "capsule" then
+        local ok, err = pcall(a.show, "capsule")
+        if not ok then warn("[2K] เปิดหน้าสุ่มไม่ได้:", err) end
+        task.wait(1)
     end
-    return false
+    return a.page == "capsule"
 end
+
+Hub.OpenGacha = openGacha
 
 -- ===== LOOPS =====
 
@@ -303,12 +301,8 @@ table.insert(Hub.Conns, task.spawn(function()
             local useGem = Hub.Flags.RollType == "gem"
             print("[2K] ส่งคำสั่งสุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
             try(function()
-                if not onGachaPage() then
-                    openGacha()
-                    task.wait(1)
-                end
-                if not onGachaPage() then
-                    warn("[2K] ยังไม่อยู่หน้าสุ่ม จึงยังไม่สุ่ม (กดแท็บสุ่มเองได้)")
+                if not openGacha() then
+                    warn("[2K] ยังไม่อยู่หน้าสุ่ม จึงยังไม่สุ่ม")
                 elseif Hub.Running and Hub.Flags.AutoRoll then
                     act("roll", 10, useGem)
                 end
