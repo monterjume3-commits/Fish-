@@ -164,7 +164,7 @@ local S1 = T1:Section("อัปเกรด & จัดทีม")
 S1:Dropdown({ Name = "ฮีโร่ที่จะอัป", Options = heroList(), Default = "All", Callback = function(v) Hub.Flags.TargetHero = v end })
 S1:Toggle({ Name = "เพิ่มดาวอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoStar = v end })
 S1:Toggle({ Name = "อัปเลเวลฮีโร่อัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoUp = v end })
-S1:Slider({ Name = "จำนวนครั้งต่อรอบ", Min = 1, Max = 50, Step = 1, Default = 1, Callback = function(v) Hub.Flags.UpCount = v end })
+S1:Dropdown({ Name = "จำนวนครั้งต่อรอบ", Options = { "1", "50" }, Default = "1", Callback = function(v) Hub.Flags.UpCount = tonumber(v) or 1 end })
 S1:Toggle({ Name = "จัดทีมอัตโนมัติ (ตัวเลเวลสูงสุด)", Default = false, Callback = function(v) Hub.Flags.AutoTeam = v end })
 S1:Button({ Name = "กดอัปเลเวลทันที 1 ครั้ง", Callback = function()
     local p = getProfile()
@@ -176,6 +176,7 @@ local T2 = UI:Tab("GACHA & DAILY")
 local S2 = T2:Section("สุ่ม & เควสประจำวัน")
 
 S2:Dropdown({ Name = "ประเภทสุ่ม", Options = { "ticket", "gem" }, Default = "ticket", Callback = function(v) Hub.Flags.RollType = v end })
+S2:Button({ Name = "ทดสอบสุ่ม 1 ครั้ง (ใช้ตั๋ว 1 ใบ)", Callback = function() act("roll", 1, false) end })
 S2:Toggle({ Name = "ข้ามคัทซีนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoSkip = v end })
 S2:Toggle({ Name = "สุ่มกาชาอัตโนมัติ (x10)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
 S2:Toggle({ Name = "รับของรางวัลรายวัน", Default = false, Callback = function(v) Hub.Flags.AutoDaily = v end })
@@ -213,6 +214,27 @@ local function albumKeys()
     for k in pairs(found) do table.insert(albumCache, k) end
     print("[2K] รหัสอัลบั้มที่เจอ:", table.concat(albumCache, ", "))
     return albumCache
+end
+
+-- กดแท็บ "สุ่ม" ด้านล่างเพื่อเข้าหน้าตู้กาชา
+local function openGacha()
+    if not firesignal then warn("[2K] ตัวรันไม่รองรับ firesignal") return end
+    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+        if (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text == "สุ่ม" then
+            local node = o
+            for _ = 1, 3 do
+                if not node then break end
+                local b = node:IsA("TextButton") and node or node:FindFirstChildOfClass("TextButton")
+                if b then
+                    firesignal(b.Activated)
+                    firesignal(b.MouseButton1Click)
+                    return
+                end
+                node = node.Parent
+            end
+        end
+    end
+    warn("[2K] หาปุ่มแท็บสุ่มไม่เจอ")
 end
 
 -- ===== LOOPS =====
@@ -265,17 +287,12 @@ end))
 table.insert(Hub.Conns, task.spawn(function()
     while Hub.Running do
         if Hub.Flags.AutoRoll then
-            try(function()
-                local p = getProfile()
-                if p then
-                    local cur = Hub.Flags.RollType
-                    if cur == "ticket" and (p.ticket or 0) >= 10 then
-                        act("roll", 10, false)
-                    elseif cur == "gem" and (p.gem or 0) >= 10000 then
-                        act("roll", 10, true)
-                    end
-                end
-            end)
+            -- ไม่เช็กยอดเอง ให้เซิร์ฟเวอร์เป็นคนตรวจ
+            local useGem = Hub.Flags.RollType == "gem"
+            print("[2K] ส่งคำสั่งสุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
+            try(openGacha)
+            task.wait(1)
+            if Hub.Running and Hub.Flags.AutoRoll then act("roll", 10, useGem) end
             task.wait(8) -- รอคัทซีนจบ
         end
         if Hub.Flags.AutoDaily then pcall(function() act("daily") end); task.wait(1) end
