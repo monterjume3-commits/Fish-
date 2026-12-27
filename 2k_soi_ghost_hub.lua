@@ -622,6 +622,62 @@ end
 
 Hub.OpenGacha = openGacha
 
+-- หาปุ่ม "ตกลง" หน้าผลสุ่มที่กำลังแสดงอยู่
+local function findOk()
+    for _, o in ipairs(LP.PlayerGui:GetDescendants()) do
+        if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:FindFirstAncestor("TwoKHub")
+            and o.Text:gsub("<[^>]->", ""):match("^%s*ตกลง%s*$") then
+            local n, visible = o, true
+            while n and n:IsA("GuiObject") do
+                visible = visible and n.Visible
+                n = n.Parent
+            end
+            if n and n:IsA("ScreenGui") and not n.Enabled then visible = false end
+            if visible then return o end
+        end
+    end
+end
+
+local function clickGui(o)
+    local b, node = nil, o
+    for _ = 1, 3 do
+        if not node then break end
+        b = node:IsA("GuiButton") and node or node:FindFirstChildWhichIsA("GuiButton")
+        if b then break end
+        node = node.Parent
+    end
+    if b and firesignal then
+        firesignal(b.Activated)
+        task.wait(0.5)
+        if not findOk() then return end
+    end
+    local t = b or o
+    local at, size = t.AbsolutePosition, t.AbsoluteSize
+    local inset = game:GetService("GuiService"):GetGuiInset()
+    local x, y = at.X + size.X / 2, at.Y + size.Y / 2 + inset.Y
+    local vim = game:GetService("VirtualInputManager")
+    vim:SendMouseButtonEvent(x, y, 0, true, game, 0)
+    task.wait(0.1)
+    vim:SendMouseButtonEvent(x, y, 0, false, game, 0)
+end
+
+-- รอผลสุ่ม กดตกลง แล้วกลับหน้าหลัก
+local function closeResult(a)
+    local finish = os.clock() + 20
+    local ok = findOk()
+    while not ok and Hub.Running and os.clock() < finish do
+        task.wait(0.5)
+        ok = findOk()
+    end
+    if not ok then
+        print("[2K] หาปุ่มตกลงไม่เจอ")
+        return
+    end
+    clickGui(ok)
+    task.wait(1)
+    if not Hub.InRaid then pcall(a.show, "home") end
+end
+
 -- ===== ขายอุปกรณ์ =====
 do
     local S = T1:Section("ขายอุปกรณ์")
@@ -868,7 +924,8 @@ table.insert(Hub.Conns, task.spawn(function()
                 elseif openGacha() and Hub.Running and Hub.Flags.AutoRoll then
                     print("[2K] สุ่ม 10 ครั้ง ด้วย", useGem and "เพชร" or "ตั๋ว")
                     act("roll", 10, useGem)
-                    task.wait(8) -- รอคัทซีนจบ
+                    task.wait(2)
+                    closeResult(a)
                 end
             end)
         end
