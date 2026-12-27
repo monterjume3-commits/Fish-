@@ -112,11 +112,10 @@ local function shared(name)
 end
 local Config, Eco = shared("Config"), shared("Eco")
 
-local MAX_LV = (Eco and Eco.MAX_LV) or 500
 local NONE = "ไม่เลือก"
 local heroIds = {} -- ชื่อในเมนู -> รหัสฮีโร่
 local queue = {}
-for i = 1, 4 do queue[i] = { id = nil, target = math.min(100, MAX_LV) } end
+for i = 1, 4 do queue[i] = { id = nil, target = 100 } end
 
 local function heroList()
     local list = {}
@@ -234,11 +233,90 @@ local SQ = T1:Section("คิวอัปเลเวล (สูงสุด 4 �
 local options = heroList()
 for i = 1, 4 do
     SQ:Dropdown({ Name = "คิว " .. i .. " : ฮีโร่", Options = options, Default = NONE, Callback = function(v) queue[i].id = heroIds[v] end })
-    SQ:Slider({ Name = "คิว " .. i .. " : อัปถึงเลเวล", Min = 5, Max = MAX_LV, Step = 5, Default = queue[i].target, Callback = function(v) queue[i].target = v end })
 end
 
 S1:Toggle({ Name = "จัดทีมอัตโนมัติ (ตัวเลเวลสูงสุด)", Default = false, Callback = function(v) Hub.Flags.AutoTeam = v end })
 S1:Button({ Name = "กดอัปเลเวลตามคิว 1 ครั้ง", Callback = function() try(levelStep) end })
+
+-- ===== หน้าต่างเช็ก/พิมพ์เลเวลเป้าหมาย =====
+local function make(class, parent, props)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+
+local oldLv = LP.PlayerGui:FindFirstChild("TwoKLevels")
+if oldLv then oldLv:Destroy() end
+
+local lvGui = make("ScreenGui", LP:WaitForChild("PlayerGui"), {
+    Name = "TwoKLevels", ResetOnSpawn = false, DisplayOrder = 999999, Enabled = false,
+})
+local panel = make("Frame", lvGui, {
+    AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20),
+    Size = UDim2.fromOffset(360, 200), BackgroundColor3 = Color3.fromRGB(19, 22, 30),
+})
+make("UICorner", panel, {})
+
+local function cell(class, str, x, y, w, color)
+    local o = make(class, panel, {
+        Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 32),
+        BackgroundColor3 = color or Color3.fromRGB(45, 54, 72), BorderSizePixel = 0,
+        Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = Color3.fromRGB(240, 245, 255),
+        Text = str,
+    })
+    make("UICorner", o, {})
+    return o
+end
+
+cell("TextLabel", "คิว : เลเวลตอนนี้ → พิมพ์เป้าหมาย", 10, 8, 300)
+local close = cell("TextButton", "X", 318, 8, 32, Color3.fromRGB(165, 58, 64))
+close.Activated:Connect(function()
+    lvGui.Enabled = false
+    UI:Toggle(true)
+end)
+
+local infoLabels = {}
+for i = 1, 4 do
+    local y = 8 + i * 37
+    infoLabels[i] = cell("TextLabel", "", 10, y, 240)
+    infoLabels[i].TextTruncate = Enum.TextTruncate.AtEnd
+    local box = cell("TextBox", tostring(queue[i].target), 258, y, 92, Color3.fromRGB(45, 110, 165))
+    box.ClearTextOnFocus = false
+    box.FocusLost:Connect(function()
+        local n = tonumber((box.Text:gsub("%D", "")))
+        if n and n > 0 then queue[i].target = n end
+        box.Text = tostring(queue[i].target)
+    end)
+end
+
+local function refreshLevels()
+    local p = getProfile()
+    for i, q in ipairs(queue) do
+        local text = "คิว " .. i .. " : ยังไม่เลือกฮีโร่"
+        if q.id and p and p.lv then
+            local h = Config and Config.HEROES and Config.HEROES[q.id]
+            local lv = p.lv[q.id] or 1
+            text = "คิว " .. i .. " : " .. (h and h.name or tostring(q.id)) .. "  Lv." .. lv
+            if lv >= q.target then text = text .. " ✓" end
+        end
+        infoLabels[i].Text = text
+    end
+end
+
+task.spawn(function()
+    while Hub.Running do
+        if lvGui.Enabled then try(refreshLevels) end
+        task.wait(0.5)
+    end
+    lvGui:Destroy()
+end)
+
+SQ:Button({ Name = "เช็กเลเวล / พิมพ์เป้าหมาย", Callback = function()
+    UI:Toggle(false)
+    refreshLevels()
+    lvGui.Enabled = true
+end })
 
 local T2 = UI:Tab("GACHA & DAILY")
 local S2 = T2:Section("สุ่ม & เควสประจำวัน")
