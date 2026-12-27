@@ -237,7 +237,7 @@ local UI = (function()
     end
     local ON = rgb(64, 196, 128)
     local offs = {}
-    local NAMES = { HERO = "ฮีโร่", ["GACHA & DAILY"] = "สุ่ม & เควส", FISH = "ตกปลา" }
+    local NAMES = { HERO = "ฮีโร่", ["GACHA & DAILY"] = "สุ่ม & เรด", FISH = "ตกปลา" }
     local order = 0
     local function nextOrder() order = order + 1 return order end
     local function text(class, parent, str, props)
@@ -368,6 +368,11 @@ local UI = (function()
                 if not o.Default then
                     table.insert(offs, function() if on then on = false draw() o.Callback(false) end end)
                 end
+            end
+            function S:Label(str)
+                local r = row(42)
+                local l = text("TextLabel", r, str, { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0) })
+                return function(v) l.Text = v end
             end
             function S:Button(o)
                 local r = row()
@@ -551,15 +556,12 @@ SQ:Button({ Name = "เช็กเลเวล / พิมพ์เป้าห
 end })
 
 local T2 = UI:Tab("GACHA & DAILY")
-local S2 = T2:Section("สุ่ม & เควสประจำวัน")
+local S2 = T2:Section("สุ่ม")
 
 S2:Button({ Name = "ทดสอบสุ่ม 1 ครั้ง (ใช้ตั๋ว 1 ใบ)", Callback = function() act("roll", 1, false) end })
 S2:Button({ Name = "ทดสอบเปิดหน้าสุ่ม", Callback = function() if Hub.OpenGacha then print("[2K] เปิดหน้าสุ่ม:", Hub.OpenGacha()) end end })
 S2:Toggle({ Name = "ข้ามคัทซีนอัตโนมัติ", Default = true, Callback = function(v) Hub.Flags.AutoSkip = v end })
 S2:Toggle({ Name = "สุ่มอัตโนมัติ x10 (ตั๋ว แล้วเพชร)", Default = false, Callback = function(v) Hub.Flags.AutoRoll = v end })
-S2:Toggle({ Name = "รับของรางวัลรายวัน", Default = false, Callback = function(v) Hub.Flags.AutoDaily = v end })
-S2:Toggle({ Name = "เคลมเควสอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoQuest = v end })
-S2:Toggle({ Name = "เคลมอัลบั้มอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoAlbum = v end })
 
 local T3 = UI:Tab("FISH")
 local S3 = T3:Section("ระบบตกปลาอัตโนมัติ")
@@ -597,12 +599,11 @@ end
 local function openGacha()
     local a = findApp()
     if not a then warn("[2K] หาตัวคุมหน้าจอของเกมไม่เจอ") return false end
-    if a.page ~= "capsule" then
-        local ok, err = pcall(a.show, "capsule")
-        if not ok then warn("[2K] เปิดหน้าสุ่มไม่ได้:", err) end
-        task.wait(1)
-    end
-    return a.page == "capsule"
+    if Hub.InRaid then return false end
+    local ok, err = pcall(a.show, "capsule")
+    if not ok then warn("[2K] เปิดหน้าสุ่มไม่ได้:", err) return false end
+    task.wait(1)
+    return true
 end
 
 Hub.OpenGacha = openGacha
@@ -847,6 +848,7 @@ table.insert(Hub.Conns, task.spawn(function()
                 end
 
                 if useGem == nil then
+                    print("[2K] ตั๋ว/เพชรไม่พอสุ่ม 10 ครั้ง")
                     -- ไม่พอทั้งคู่: ออกจากหน้าสุ่มกลับหน้าแรก
                     if a.page == "capsule" then a.show("home") end
                 elseif openGacha() and Hub.Running and Hub.Flags.AutoRoll then
@@ -972,7 +974,20 @@ do
             .. "\nจบเรด " .. st.raid .. " ครั้ง\nสุ่ม " .. st.roll .. " ครั้ง"
     end
 
-    S:Button({ Name = "ดูสรุปงาน", Callback = function()
+    local showSold, showLv = S:Label("ขายของ : 0 ชิ้น"), S:Label("อัปเลเวล : 0 เลเวล")
+    local showRaid, showRoll = S:Label("จบเรด : 0 ครั้ง"), S:Label("สุ่ม : 0 ครั้ง")
+    table.insert(Hub.Conns, task.spawn(function()
+        while Hub.Running do
+            local st = Hub.Stats
+            showSold("ขายของ : " .. st.sold .. " ชิ้น")
+            showLv("อัปเลเวล : " .. st.lv .. " เลเวล")
+            showRaid("จบเรด : " .. st.raid .. " ครั้ง")
+            showRoll("สุ่ม : " .. st.roll .. " ครั้ง")
+            task.wait(1)
+        end
+    end))
+
+    S:Button({ Name = "คัดลอกสรุปงาน", Callback = function()
         local text = summary()
         print("[2K] " .. text)
         if setclipboard then setclipboard(text) end
